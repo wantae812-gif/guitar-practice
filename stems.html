@@ -55,14 +55,14 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
 <div class="wrap">
   <nav class="nav"><a href="./">▶ 연습 플레이어</a><a href="./scales.html">스케일 지판</a><a href="./stems.html" class="on">파트별 듣기</a></nav>
   <h1>파트별 듣기</h1>
-  <p class="sub">음원 파일을 올리면 AI가 보컬·드럼·베이스·기타(+그 외 악기)로 나눠요. 모두 내 브라우저 안에서 처리되고, 나눈 결과는 이 브라우저에 저장돼요.</p>
+  <p class="sub">음원 파일을 올리면 AI가 보컬·드럼·베이스·기타·피아노·그 외, 6개 파트로 나눠요. 모두 내 브라우저 안에서 처리되고, 나눈 결과는 이 브라우저에 저장돼요.</p>
 
   <div class="box">
     <h2>새 곡 나누기</h2>
     <label class="drop" id="drop"><input type="file" id="file" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.flac,.ogg" hidden>
       <b>음원 파일을 끌어놓거나 눌러서 고르기</b><span>mp3, m4a, wav, flac 등</span></label>
     <div class="bar"><i id="pbar"></i></div>
-    <div class="status" id="status">처음 한 번은 AI 모델(약 170MB)을 내려받아요. 그다음부터는 저장된 모델을 써요.</div>
+    <div class="status" id="status">처음 한 번은 AI 모델(약 285MB)을 내려받아요. 그다음부터는 저장된 모델을 써요.</div>
   </div>
 
   <div class="box">
@@ -85,17 +85,20 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
     </div>
     <div class="tracks" id="tracks" style="margin-top:12px"></div>
     <div class="tp" style="margin-top:10px"><button id="all">전부 듣기</button><button id="noGtr">기타 빼고 (반주)</button><button id="gtrOnly">기타만</button></div>
-    <div class="note">단축키: <kbd>Space</kbd> 재생/정지 · <kbd>R</kbd> 처음(또는 A)부터 · <kbd>&gt;</kbd> <kbd>&lt;</kbd> 배속 ±0.05 · <kbd>←</kbd><kbd>→</kbd> 3초 · <kbd>1</kbd>~<kbd>4</kbd> 파트 켜기/끄기<br>"기타·그 외"에는 기타와 함께 키보드 같은 나머지 악기도 들어 있어요.</div>
+    <div class="note">단축키: <kbd>Space</kbd> 재생/정지 · <kbd>R</kbd> 처음(또는 A)부터 · <kbd>&gt;</kbd> <kbd>&lt;</kbd> 배속 ±0.05 · <kbd>←</kbd><kbd>→</kbd> 3초 · <kbd>1</kbd>~<kbd>6</kbd> 파트 켜기/끄기<br>"그 외"에는 신스, 현악기처럼 나머지 소리가 들어가요. 피아노·기타 분리는 다른 파트보다 덜 깔끔할 수 있어요.</div>
   </div>
 </div>
 <script type="module">
 import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.all.mjs";
-import { DemucsProcessor, CONSTANTS } from "./vendor/demucs-web/index.js";
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const fmt=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=Math.floor(t%60);return m+":"+(s<10?"0":"")+s};
-const STEMS=[["vocals","보컬","#ff6b8b"],["drums","드럼","#ffd27a"],["bass","베이스","#6fb6ff"],["other","기타·그 외","#ff8a2a"]];
-const MODEL_URL=CONSTANTS.DEFAULT_MODEL_URL;
+const STEMS=[["vocals","보컬","#ff6b8b"],["drums","드럼","#ffd27a"],["bass","베이스","#6fb6ff"],["guitar","기타","#ff8a2a"],["piano","피아노","#b48cff"],["other","그 외","#8fd18a"]];
+const SOURCES=["drums","bass","other","vocals","guitar","piano"]; // 모델 출력 순서
+const MODEL_URL="https://huggingface.co/kramp/htdemucs-6s-webgpu-onnx/resolve/main/htdemucs_6s.onnx";
+const OLD_MODEL="https://huggingface.co/timcsy/demucs-web-onnx/resolve/main/htdemucs_embedded.onnx";
+const N=343980,OV=Math.floor(N/4),STRIDE=N-OV;
+const stemsOf=s=>STEMS.filter(([k])=>s.stems[k]).map(([k,n,c])=>[k,k==="other"&&!s.stems.guitar?"기타·그 외":n,c]);
 
 /* ---- IndexedDB ---- */
 const dbp=new Promise((res,rej)=>{const r=indexedDB.open("gp-stems",1);r.onupgradeneeded=()=>{r.result.createObjectStore("songs",{keyPath:"id"})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
@@ -111,15 +114,15 @@ function wav(L,R){const n=L.length,b=new ArrayBuffer(44+n*4),v=new DataView(b);l
   return new Blob([b],{type:"audio/wav"})}
 
 /* ---- Model (cached) ---- */
-let proc=null;
+let sess=null;
 async function getModel(){
-  if(proc)return proc;
+  if(sess)return sess;
   const status=t=>$("status").textContent=t;
   let buf=null;
-  try{const c=await caches.open("gp-demucs");const hit=await c.match(MODEL_URL);if(hit){status("저장된 AI 모델 불러오는 중…");buf=await hit.arrayBuffer()}}catch(e){}
+  try{const c=await caches.open("gp-demucs");c.delete(OLD_MODEL);const hit=await c.match(MODEL_URL);if(hit){status("저장된 AI 모델 불러오는 중…");buf=await hit.arrayBuffer()}}catch(e){}
   if(!buf){
     const r=await fetch(MODEL_URL);if(!r.ok)throw new Error("모델 다운로드 실패 ("+r.status+")");
-    const total=+r.headers.get("Content-Length")||172e6,rd=r.body.getReader(),chunks=[];let got=0;
+    const total=+r.headers.get("Content-Length")||285e6,rd=r.body.getReader(),chunks=[];let got=0;
     for(;;){const {done,value}=await rd.read();if(done)break;chunks.push(value);got+=value.length;$("pbar").style.width=(got/total*100)+"%";status(`AI 모델 내려받는 중… ${(got/1e6).toFixed(0)} / ${(total/1e6).toFixed(0)} MB (처음 한 번만)`)}
     const blob=new Blob(chunks);buf=await blob.arrayBuffer();
     try{const c=await caches.open("gp-demucs");await c.put(MODEL_URL,new Response(blob))}catch(e){}
@@ -127,9 +130,26 @@ async function getModel(){
   const gpu=!!navigator.gpu;
   ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(8,navigator.hardwareConcurrency||4):1;
   status(gpu?"AI 모델 준비 중 (그래픽카드 가속)…":"AI 모델 준비 중 (가속 없음, 느릴 수 있어요)…");
-  proc=new DemucsProcessor({ort,onProgress:p=>{onProg&&onProg(p)},sessionOptions:{executionProviders:gpu?["webgpu","wasm"]:["wasm"]}});
-  await proc.loadModel(buf);
-  return proc;
+  try{sess=await ort.InferenceSession.create(buf,{executionProviders:gpu?["webgpu"]:["wasm"],graphOptimizationLevel:"basic"})}
+  catch(e){if(!gpu)throw e;status("그래픽카드 가속이 안 돼서 일반 모드로 준비 중… (느려요)");sess=await ort.InferenceSession.create(buf,{executionProviders:["wasm"],graphOptimizationLevel:"basic"})}
+  return sess;
+}
+async function separate6(L,R,onP){
+  const S=await getModel(),total=L.length,nCh=Math.max(1,Math.ceil(total/STRIDE));
+  const win=new Float32Array(N);for(let i=0;i<N;i++)win[i]=1;for(let i=0;i<OV;i++){const f=i/(OV-1);win[i]=f;win[N-1-i]=f}
+  const out=SOURCES.map(()=>[new Float32Array(total),new Float32Array(total)]),wt=new Float32Array(total);
+  const inName=S.inputNames[0],outName=S.outputNames[0];
+  for(let c=0;c<nCh;c++){
+    const st=c*STRIDE,en=Math.min(st+N,total),len=en-st,x=new Float32Array(2*N);
+    x.set(L.subarray(st,en),0);x.set(R.subarray(st,en),N);
+    const res=await S.run({[inName]:new ort.Tensor("float32",x,[1,2,N])});const y=res[outName].data;
+    for(let k=0;k<SOURCES.length;k++){const oL=out[k][0],oR=out[k][1],bL=k*2*N,bR=bL+N;for(let i=0;i<len;i++){const w=win[i];oL[st+i]+=y[bL+i]*w;oR[st+i]+=y[bR+i]*w}}
+    for(let i=0;i<len;i++)wt[st+i]+=win[i];
+    onP({progress:(c+1)/nCh,currentSegment:c+1,totalSegments:nCh});
+    await new Promise(r=>setTimeout(r,0));
+  }
+  for(let i=0;i<total;i++){const w=Math.max(wt[i],1e-8);for(const o of out){o[0][i]/=w;o[1][i]/=w}}
+  return Object.fromEntries(SOURCES.map((k,i)=>[k,{left:out[i][0],right:out[i][1]}]));
 }
 let onProg=null;
 
@@ -144,12 +164,12 @@ async function separateFile(f){
     const off=new OfflineAudioContext(2,Math.ceil(dec.duration*44100),44100);const src=off.createBufferSource();src.buffer=dec;src.connect(off.destination);src.start();
     const rs=await off.startRendering();
     const L=rs.getChannelData(0),R=rs.numberOfChannels>1?rs.getChannelData(1):rs.getChannelData(0);
-    const p=await getModel();
+    await getModel();
     const t0=performance.now();
     onProg=({progress,currentSegment,totalSegments})=>{$("pbar").style.width=(progress*100)+"%";const el=(performance.now()-t0)/1000,eta=progress>0.02?el/progress-el:0;
       status(`나누는 중… ${(progress*100).toFixed(0)}% (${currentSegment}/${totalSegments})${eta?` · 약 ${fmt(eta)} 남음`:""}`)};
     status("나누는 중… 0%");
-    const out=await p.separate(new Float32Array(L),new Float32Array(R));
+    const out=await separate6(L,R,onProg);
     status("저장 중…");
     const song={id:Date.now().toString(36),name:f.name.replace(/\.[^.]+$/,""),dur:rs.duration,stems:{}};
     for(const [k] of STEMS)song.stems[k]=wav(out[k].left,out[k].right);
@@ -176,30 +196,32 @@ $("lib").onclick=async e=>{const o=e.target.closest("[data-open]"),d=e.target.cl
     if(cur&&cur.id===s.id){stopAll();$("player").hidden=true;cur=null}await delSong(s.id);renderLib()}};
 
 /* ---- Player ---- */
-let els={},urls=[],state={},rate=1,A=null,B=null;
+let els={},urls=[],state={},rate=1,A=null,B=null,TR=[];
 function stopAll(){Object.values(els).forEach(a=>a.pause());urls.forEach(u=>URL.revokeObjectURL(u));urls=[];els={}}
 function openSong(id){
   const s=songs.find(x=>x.id===id);if(!s)return;stopAll();cur=s;A=B=null;
-  state=Object.fromEntries(STEMS.map(([k])=>[k,{on:true,vol:1}]));
-  for(const [k] of STEMS){const u=URL.createObjectURL(s.stems[k]);urls.push(u);const a=new Audio(u);a.preload="auto";a.preservesPitch=true;a.playbackRate=rate;els[k]=a}
+  TR=stemsOf(s);
+  state=Object.fromEntries(TR.map(([k])=>[k,{on:true,vol:1}]));
+  for(const [k] of TR){const u=URL.createObjectURL(s.stems[k]);urls.push(u);const a=new Audio(u);a.preload="auto";a.preservesPitch=true;a.playbackRate=rate;els[k]=a}
   els.vocals.onended=()=>{$("play").textContent="▶ 재생"};
   $("ptitle").textContent=s.name;$("dur").textContent=fmt(s.dur);$("seek").max=s.dur;$("player").hidden=false;
   renderTracks();renderLib();upAB();$("play").textContent="▶ 재생";
 }
 function renderTracks(){
-  $("tracks").innerHTML=STEMS.map(([k,n,c],i)=>`<div class="tr${state[k].on?"":" off"}"><span class="nm"><i style="background:${c}"></i>${i+1}. ${n}</span>
+  $("tracks").innerHTML=TR.map(([k,n,c],i)=>`<div class="tr${state[k].on?"":" off"}"><span class="nm"><i style="background:${c}"></i>${i+1}. ${n}</span>
     <input type="range" min="0" max="1" step="0.05" value="${state[k].vol}" data-vol="${k}" aria-label="${n} 볼륨">
     <button data-tog="${k}" class="${state[k].on?"on":""}">${state[k].on?"켜짐":"꺼짐"}</button>
     <a href="${els[k]?.src||"#"}" download="${esc(cur.name)} - ${n}.wav">저장</a></div>`).join("");
   apply();
 }
-function apply(){for(const [k] of STEMS){const a=els[k];if(!a)continue;a.muted=!state[k].on;a.volume=state[k].vol}}
+function apply(){for(const [k] of TR){const a=els[k];if(!a)continue;a.muted=!state[k].on;a.volume=state[k].vol}}
 $("tracks").oninput=e=>{const k=e.target.dataset.vol;if(k){state[k].vol=+e.target.value;apply()}};
 $("tracks").onclick=e=>{const k=e.target.closest("[data-tog]")?.dataset.tog;if(k){state[k].on=!state[k].on;renderTracks()}};
-const preset=on=>{for(const [k] of STEMS)state[k].on=on.includes(k);renderTracks()};
-$("all").onclick=()=>preset(["vocals","drums","bass","other"]);
-$("noGtr").onclick=()=>preset(["vocals","drums","bass"]);
-$("gtrOnly").onclick=()=>preset(["other"]);
+const preset=f=>{for(const [k] of TR)state[k].on=f(k);renderTracks()};
+const G=()=>state.guitar?"guitar":"other";
+$("all").onclick=()=>preset(()=>true);
+$("noGtr").onclick=()=>preset(k=>k!==G());
+$("gtrOnly").onclick=()=>preset(k=>k===G());
 const master=()=>els.vocals;
 const playing=()=>master()&&!master().paused;
 function seek(t){Object.values(els).forEach(a=>a.currentTime=t)}
@@ -225,7 +247,7 @@ document.addEventListener("keydown",e=>{
   else if(k==="<"||e.code==="Comma")setRate(rate-0.05);
   else if(e.key==="ArrowLeft"){e.preventDefault();seek(Math.max(0,master().currentTime-3))}
   else if(e.key==="ArrowRight"){e.preventDefault();seek(master().currentTime+3)}
-  else if(/^[1-4]$/.test(e.key)){const s=STEMS[e.key-1][0];state[s].on=!state[s].on;renderTracks()}
+  else if(/^[1-6]$/.test(e.key)&&TR[e.key-1]){const s=TR[e.key-1][0];state[s].on=!state[s].on;renderTracks()}
 });
 try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
 renderLib();
