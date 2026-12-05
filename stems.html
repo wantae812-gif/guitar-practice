@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>파트별 듣기</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#16130f;--panel:#221d17;--line:#3a3229;--ink:#f1e8d8;--dim:#a99a84;--acc:#ff8a2a;--acc2:#ffd27a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans KR",system-ui,sans-serif}
+.wrap{max-width:1100px;margin:0 auto;padding:16px max(3vw,12px) 40px}
+.nav{display:flex;gap:6px;margin-bottom:14px;flex-wrap:wrap}
+.nav a{color:var(--ink);text-decoration:none;padding:8px 16px;border:1px solid var(--line);border-radius:8px;background:var(--panel);font-weight:600}
+.nav a.on{background:var(--acc);color:#1a1006;border-color:var(--acc)}
+h1{font-size:26px;margin:0 0 4px;line-height:1.15}
+.sub{color:var(--dim);margin:0 0 14px;font-size:15px}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:14px}
+.box h2{font-size:15px;margin:0 0 10px;color:var(--acc2);font-weight:600}
+button,input,select{font:inherit;font-size:16px;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 12px}
+button{cursor:pointer;font-weight:600}
+button.on{background:var(--acc);color:#1a1006;border-color:var(--acc)}
+button:disabled{opacity:.45;cursor:default}
+button:focus-visible,input:focus-visible,a:focus-visible{outline:2px solid var(--acc2);outline-offset:2px}
+.drop{display:grid;place-items:center;gap:6px;border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;cursor:pointer;color:var(--dim)}
+.drop.over{border-color:var(--acc);color:var(--ink)}
+.drop b{color:var(--ink);font-size:17px}
+.bar{height:10px;background:var(--bg);border-radius:6px;overflow:hidden;margin-top:10px}
+.bar i{display:block;height:100%;width:0;background:var(--acc);transition:width .2s}
+.status{font-size:14px;color:var(--dim);margin-top:6px;min-height:21px}
+.lib{list-style:none;margin:0;padding:0;display:grid;gap:4px}
+.lib li{display:flex;gap:6px}
+.lib .sg{flex:1;display:flex;gap:10px;align-items:center;text-align:left;font-weight:500;min-height:40px;padding:6px 10px}
+.lib .sg b{min-width:1.6em;color:var(--acc2)}.lib .sg.on b{color:#1a1006}
+.lib .rm{flex:0 0 44px;padding:0;min-height:40px}
+.tracks{display:grid;gap:8px}
+.tr{display:grid;grid-template-columns:120px minmax(0,1fr) auto auto;gap:10px;align-items:center;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:8px 10px}
+.tr .nm{font-weight:700;display:flex;gap:8px;align-items:center}
+.tr .nm i{width:12px;height:12px;border-radius:50%}
+.tr.off{opacity:.5}
+.tr button{min-height:40px;padding:4px 12px}
+.tr a{color:var(--dim);font-size:13px}
+input[type=range]{width:100%;accent-color:var(--acc);min-height:30px;padding:0;border:0;background:none}
+.tp{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.tp .t{font-variant-numeric:tabular-nums;color:var(--dim);font-size:14px;white-space:nowrap}
+.seek{flex:1 1 260px}
+.big{font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;min-width:90px;text-align:center}
+.note{color:var(--dim);font-size:13px;margin-top:8px}
+kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
+@media(max-width:600px){.tr{grid-template-columns:90px minmax(0,1fr) auto}.tr a{display:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav class="nav"><a href="./">▶ 연습 플레이어</a><a href="./scales.html">스케일 지판</a><a href="./stems.html" class="on">파트별 듣기</a></nav>
+  <h1>파트별 듣기</h1>
+  <p class="sub">음원 파일을 올리면 AI가 보컬·드럼·베이스·기타(+그 외 악기)로 나눠요. 모두 내 브라우저 안에서 처리되고, 나눈 결과는 이 브라우저에 저장돼요.</p>
+
+  <div class="box">
+    <h2>새 곡 나누기</h2>
+    <label class="drop" id="drop"><input type="file" id="file" accept="audio/*,video/mp4,.mp3,.m4a,.wav,.flac,.ogg" hidden>
+      <b>음원 파일을 끌어놓거나 눌러서 고르기</b><span>mp3, m4a, wav, flac 등</span></label>
+    <div class="bar"><i id="pbar"></i></div>
+    <div class="status" id="status">처음 한 번은 AI 모델(약 170MB)을 내려받아요. 그다음부터는 저장된 모델을 써요.</div>
+  </div>
+
+  <div class="box">
+    <h2>나눈 곡 <span style="color:var(--dim);font-weight:400">(번호를 눌러 열기)</span></h2>
+    <ol class="lib" id="lib"></ol>
+  </div>
+
+  <div class="box" id="player" hidden>
+    <h2 id="ptitle">재생</h2>
+    <div class="tp">
+      <button id="play" style="min-width:90px">▶ 재생</button>
+      <span class="t" id="cur">0:00</span>
+      <input type="range" class="seek" id="seek" min="0" max="1" step="0.01" value="0" aria-label="재생 위치">
+      <span class="t" id="dur">0:00</span>
+    </div>
+    <div class="tp" style="margin-top:8px">
+      <button id="slow">−0.05</button><span class="big" id="rate">1.00x</span><button id="fast">+0.05</button>
+      <button id="setA">A</button><button id="setB">B</button><button id="clrAB">반복 해제</button>
+      <span class="t" id="ab">구간 반복 없음</span>
+    </div>
+    <div class="tracks" id="tracks" style="margin-top:12px"></div>
+    <div class="tp" style="margin-top:10px"><button id="all">전부 듣기</button><button id="noGtr">기타 빼고 (반주)</button><button id="gtrOnly">기타만</button></div>
+    <div class="note">단축키: <kbd>Space</kbd> 재생/정지 · <kbd>R</kbd> 처음(또는 A)부터 · <kbd>&gt;</kbd> <kbd>&lt;</kbd> 배속 ±0.05 · <kbd>←</kbd><kbd>→</kbd> 3초 · <kbd>1</kbd>~<kbd>4</kbd> 파트 켜기/끄기<br>"기타·그 외"에는 기타와 함께 키보드 같은 나머지 악기도 들어 있어요.</div>
+  </div>
+</div>
+<script type="module">
+import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.21.0/dist/ort.all.mjs";
+import { DemucsProcessor, CONSTANTS } from "./vendor/demucs-web/index.js";
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const fmt=t=>{t=Math.max(0,t||0);const m=Math.floor(t/60),s=Math.floor(t%60);return m+":"+(s<10?"0":"")+s};
+const STEMS=[["vocals","보컬","#ff6b8b"],["drums","드럼","#ffd27a"],["bass","베이스","#6fb6ff"],["other","기타·그 외","#ff8a2a"]];
+const MODEL_URL=CONSTANTS.DEFAULT_MODEL_URL;
+
+/* ---- IndexedDB ---- */
+const dbp=new Promise((res,rej)=>{const r=indexedDB.open("gp-stems",1);r.onupgradeneeded=()=>{r.result.createObjectStore("songs",{keyPath:"id"})};r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)});
+const tx=async(mode,fn)=>{const db=await dbp;return new Promise((res,rej)=>{const t=db.transaction("songs",mode),s=t.objectStore("songs"),r=fn(s);t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)})};
+const listSongs=()=>tx("readonly",s=>s.getAll());
+const putSong=x=>tx("readwrite",s=>s.put(x));
+const delSong=id=>tx("readwrite",s=>s.delete(id));
+
+/* ---- WAV ---- */
+function wav(L,R){const n=L.length,b=new ArrayBuffer(44+n*4),v=new DataView(b);let p=0;const w=s=>{for(const c of s)v.setUint8(p++,c.charCodeAt(0))},u32=x=>{v.setUint32(p,x,true);p+=4},u16=x=>{v.setUint16(p,x,true);p+=2};
+  w("RIFF");u32(36+n*4);w("WAVE");w("fmt ");u32(16);u16(1);u16(2);u32(44100);u32(44100*4);u16(4);u16(16);w("data");u32(n*4);
+  for(let i=0;i<n;i++){let l=Math.max(-1,Math.min(1,L[i])),r=Math.max(-1,Math.min(1,R[i]));v.setInt16(p,l*32767,true);v.setInt16(p+2,r*32767,true);p+=4}
+  return new Blob([b],{type:"audio/wav"})}
+
+/* ---- Model (cached) ---- */
+let proc=null;
+async function getModel(){
+  if(proc)return proc;
+  const status=t=>$("status").textContent=t;
+  let buf=null;
+  try{const c=await caches.open("gp-demucs");const hit=await c.match(MODEL_URL);if(hit){status("저장된 AI 모델 불러오는 중…");buf=await hit.arrayBuffer()}}catch(e){}
+  if(!buf){
+    const r=await fetch(MODEL_URL);if(!r.ok)throw new Error("모델 다운로드 실패 ("+r.status+")");
+    const total=+r.headers.get("Content-Length")||172e6,rd=r.body.getReader(),chunks=[];let got=0;
+    for(;;){const {done,value}=await rd.read();if(done)break;chunks.push(value);got+=value.length;$("pbar").style.width=(got/total*100)+"%";status(`AI 모델 내려받는 중… ${(got/1e6).toFixed(0)} / ${(total/1e6).toFixed(0)} MB (처음 한 번만)`)}
+    const blob=new Blob(chunks);buf=await blob.arrayBuffer();
+    try{const c=await caches.open("gp-demucs");await c.put(MODEL_URL,new Response(blob))}catch(e){}
+  }
+  const gpu=!!navigator.gpu;
+  ort.env.wasm.numThreads=self.crossOriginIsolated?Math.min(8,navigator.hardwareConcurrency||4):1;
+  status(gpu?"AI 모델 준비 중 (그래픽카드 가속)…":"AI 모델 준비 중 (가속 없음, 느릴 수 있어요)…");
+  proc=new DemucsProcessor({ort,onProgress:p=>{onProg&&onProg(p)},sessionOptions:{executionProviders:gpu?["webgpu","wasm"]:["wasm"]}});
+  await proc.loadModel(buf);
+  return proc;
+}
+let onProg=null;
+
+/* ---- Separate ---- */
+async function separateFile(f){
+  const status=t=>$("status").textContent=t;
+  $("drop").style.pointerEvents="none";$("pbar").style.width="0";
+  try{
+    status("파일 읽는 중…");
+    const ab=await f.arrayBuffer();
+    const tmp=new AudioContext();const dec=await tmp.decodeAudioData(ab);tmp.close();
+    const off=new OfflineAudioContext(2,Math.ceil(dec.duration*44100),44100);const src=off.createBufferSource();src.buffer=dec;src.connect(off.destination);src.start();
+    const rs=await off.startRendering();
+    const L=rs.getChannelData(0),R=rs.numberOfChannels>1?rs.getChannelData(1):rs.getChannelData(0);
+    const p=await getModel();
+    const t0=performance.now();
+    onProg=({progress,currentSegment,totalSegments})=>{$("pbar").style.width=(progress*100)+"%";const el=(performance.now()-t0)/1000,eta=progress>0.02?el/progress-el:0;
+      status(`나누는 중… ${(progress*100).toFixed(0)}% (${currentSegment}/${totalSegments})${eta?` · 약 ${fmt(eta)} 남음`:""}`)};
+    status("나누는 중… 0%");
+    const out=await p.separate(new Float32Array(L),new Float32Array(R));
+    status("저장 중…");
+    const song={id:Date.now().toString(36),name:f.name.replace(/\.[^.]+$/,""),dur:rs.duration,stems:{}};
+    for(const [k] of STEMS)song.stems[k]=wav(out[k].left,out[k].right);
+    await putSong(song);
+    $("pbar").style.width="100%";status(`완료! "${song.name}" 을(를) 나눴어요. (${fmt((performance.now()-t0)/1000)} 걸림)`);
+    await renderLib();openSong(song.id);
+  }catch(e){console.error(e);status("문제가 생겼어요: "+(e.message||e)+" · 다른 파일로 해보거나 새로고침 후 다시 해주세요.")}
+  finally{$("drop").style.pointerEvents="";onProg=null}
+}
+$("file").onchange=e=>{const f=e.target.files[0];if(f)separateFile(f);e.target.value=""};
+["dragover","dragenter"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.add("over")}));
+["dragleave","drop"].forEach(t=>$("drop").addEventListener(t,e=>{e.preventDefault();$("drop").classList.remove("over")}));
+$("drop").addEventListener("drop",e=>{const f=e.dataTransfer.files[0];if(f)separateFile(f)});
+
+/* ---- Library ---- */
+let cur=null,songs=[];
+async function renderLib(){
+  songs=(await listSongs()).sort((a,b)=>a.id<b.id?-1:1);
+  $("lib").innerHTML=songs.length?songs.map((s,i)=>`<li><button class="sg${cur&&cur.id===s.id?" on":""}" data-open="${esc(s.id)}"><b>${i+1}</b><span>${esc(s.name)} <small style="color:var(--dim)">${fmt(s.dur)}</small></span></button><button class="rm" data-del="${esc(s.id)}" aria-label="삭제">✕</button></li>`).join(""):`<li class="note">아직 나눈 곡이 없어요. 위에 음원 파일을 올려 주세요.</li>`;
+}
+$("lib").onclick=async e=>{const o=e.target.closest("[data-open]"),d=e.target.closest("[data-del]");
+  if(o)openSong(o.dataset.open);
+  if(d){const s=songs.find(x=>x.id===d.dataset.del);if(!d.dataset.sure){d.dataset.sure=1;d.textContent="삭제?";setTimeout(()=>{d.textContent="✕";delete d.dataset.sure},2500);return}
+    if(cur&&cur.id===s.id){stopAll();$("player").hidden=true;cur=null}await delSong(s.id);renderLib()}};
+
+/* ---- Player ---- */
+let els={},urls=[],state={},rate=1,A=null,B=null;
+function stopAll(){Object.values(els).forEach(a=>a.pause());urls.forEach(u=>URL.revokeObjectURL(u));urls=[];els={}}
+function openSong(id){
+  const s=songs.find(x=>x.id===id);if(!s)return;stopAll();cur=s;A=B=null;
+  state=Object.fromEntries(STEMS.map(([k])=>[k,{on:true,vol:1}]));
+  for(const [k] of STEMS){const u=URL.createObjectURL(s.stems[k]);urls.push(u);const a=new Audio(u);a.preload="auto";a.preservesPitch=true;a.playbackRate=rate;els[k]=a}
+  els.vocals.onended=()=>{$("play").textContent="▶ 재생"};
+  $("ptitle").textContent=s.name;$("dur").textContent=fmt(s.dur);$("seek").max=s.dur;$("player").hidden=false;
+  renderTracks();renderLib();upAB();$("play").textContent="▶ 재생";
+}
+function renderTracks(){
+  $("tracks").innerHTML=STEMS.map(([k,n,c],i)=>`<div class="tr${state[k].on?"":" off"}"><span class="nm"><i style="background:${c}"></i>${i+1}. ${n}</span>
+    <input type="range" min="0" max="1" step="0.05" value="${state[k].vol}" data-vol="${k}" aria-label="${n} 볼륨">
+    <button data-tog="${k}" class="${state[k].on?"on":""}">${state[k].on?"켜짐":"꺼짐"}</button>
+    <a href="${els[k]?.src||"#"}" download="${esc(cur.name)} - ${n}.wav">저장</a></div>`).join("");
+  apply();
+}
+function apply(){for(const [k] of STEMS){const a=els[k];if(!a)continue;a.muted=!state[k].on;a.volume=state[k].vol}}
+$("tracks").oninput=e=>{const k=e.target.dataset.vol;if(k){state[k].vol=+e.target.value;apply()}};
+$("tracks").onclick=e=>{const k=e.target.closest("[data-tog]")?.dataset.tog;if(k){state[k].on=!state[k].on;renderTracks()}};
+const preset=on=>{for(const [k] of STEMS)state[k].on=on.includes(k);renderTracks()};
+$("all").onclick=()=>preset(["vocals","drums","bass","other"]);
+$("noGtr").onclick=()=>preset(["vocals","drums","bass"]);
+$("gtrOnly").onclick=()=>preset(["other"]);
+const master=()=>els.vocals;
+const playing=()=>master()&&!master().paused;
+function seek(t){Object.values(els).forEach(a=>a.currentTime=t)}
+async function play(){const t=master().currentTime;Object.values(els).forEach(a=>a.currentTime=t);await Promise.all(Object.values(els).map(a=>a.play().catch(()=>{})));$("play").textContent="⏸ 정지"}
+function pause(){Object.values(els).forEach(a=>a.pause());$("play").textContent="▶ 재생"}
+$("play").onclick=()=>playing()?pause():play();
+$("seek").oninput=e=>seek(+e.target.value);
+function setRate(r){rate=Math.round(Math.min(2,Math.max(0.25,r))*100)/100;Object.values(els).forEach(a=>a.playbackRate=rate);$("rate").textContent=rate.toFixed(2)+"x"}
+$("slow").onclick=()=>setRate(rate-0.05);$("fast").onclick=()=>setRate(rate+0.05);
+function upAB(){$("ab").textContent=A==null&&B==null?"구간 반복 없음":`반복 ${A==null?"–":fmt(A)} ~ ${B==null?"–":fmt(B)}`;$("setA").classList.toggle("on",A!=null);$("setB").classList.toggle("on",B!=null)}
+$("setA").onclick=()=>{if(!master())return;A=master().currentTime;if(B!=null&&B<=A)B=null;upAB()};
+$("setB").onclick=()=>{if(!master())return;const t=master().currentTime;if(A!=null&&t>A){B=t;upAB()}};
+$("clrAB").onclick=()=>{A=B=null;upAB()};
+setInterval(()=>{const m=master();if(!m)return;const t=m.currentTime;$("cur").textContent=fmt(t);if(document.activeElement!==$("seek"))$("seek").value=t;
+  if(A!=null&&B!=null&&t>=B){seek(A)}
+  else if(playing())for(const a of Object.values(els))if(a!==m&&Math.abs(a.currentTime-t)>0.06)a.currentTime=t},50);
+document.addEventListener("keydown",e=>{
+  if(!cur||e.target.tagName==="INPUT"&&e.target.type!=="range"||e.ctrlKey||e.metaKey||e.altKey)return;
+  const k=e.key.toLowerCase();
+  if(e.code==="Space"){e.preventDefault();playing()?pause():play()}
+  else if(e.code==="KeyR"){seek(A??0);if(!playing())play()}
+  else if(k===">"||e.code==="Period")setRate(rate+0.05);
+  else if(k==="<"||e.code==="Comma")setRate(rate-0.05);
+  else if(e.key==="ArrowLeft"){e.preventDefault();seek(Math.max(0,master().currentTime-3))}
+  else if(e.key==="ArrowRight"){e.preventDefault();seek(master().currentTime+3)}
+  else if(/^[1-4]$/.test(e.key)){const s=STEMS[e.key-1][0];state[s].on=!state[s].on;renderTracks()}
+});
+try{if(navigator.storage&&navigator.storage.persist)navigator.storage.persist()}catch(e){}
+renderLib();
+</script>
+</body>
+</html>
