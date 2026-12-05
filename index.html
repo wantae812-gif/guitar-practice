@@ -18,7 +18,19 @@ body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "IBM Plex Sans
 .wrap{max-width:1100px;margin:0 auto;padding:16px max(3vw,12px) 40px}
 h1{font-size:20px;margin:0 0 10px;font-weight:700}
 .top{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px}
-#songs button{flex:0 1 auto;font-size:15px}
+.songs{list-style:none;margin:0;padding:0;display:grid;gap:4px;max-height:260px;overflow:auto}
+.songs li{display:flex;gap:6px}
+.songs .sg{flex:1;display:flex;gap:10px;align-items:center;text-align:left;font-weight:500;min-height:40px;padding:6px 10px}
+.songs .sg b{min-width:1.6em;color:var(--acc2);font-variant-numeric:tabular-nums}
+.songs .sg.on b{color:#1a1006}
+.songs .rm{flex:0 0 44px;min-height:40px;padding:0}
+.met .bpm{font-size:44px;font-weight:700;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1}
+.met .bpm small{font-size:15px;color:var(--dim);font-weight:400}
+.dots{display:flex;gap:8px;justify-content:center;margin:8px 0}
+.dots i{width:14px;height:14px;border-radius:50%;background:var(--line)}
+.dots i.hit{background:var(--acc2)}.dots i.hit.ac{background:var(--acc)}
+.met select{min-height:40px;padding:4px 8px}
+#metGo{width:100%;margin-top:8px;font-size:17px}
 .top input{flex:1 1 300px}
 input,button,select{font:inherit;font-size:16px;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 12px}
 button{cursor:pointer;font-weight:600}
@@ -59,8 +71,9 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
 <body>
 <div class="wrap">
   <div class="box">
-    <h2>곡 선택</h2>
-    <div class="row" id="songs"></div>
+    <h2>곡 선택 <span style="color:var(--dim);font-weight:400">(번호를 누르거나 입력)</span></h2>
+    <form class="row" id="pick" style="margin-bottom:8px"><input id="pickn" type="number" min="1" inputmode="numeric" placeholder="곡 번호" style="width:120px;flex:0 0 120px"><button type="submit" style="flex:0 0 auto">이동</button></form>
+    <ol class="songs" id="songs"></ol>
     <form class="top" id="f" style="margin:10px 0 0">
       <input id="url" placeholder="새 곡 추가: 유튜브 링크 붙여넣기" autocomplete="off">
       <button type="submit">+ 곡 추가</button>
@@ -95,6 +108,21 @@ kbd{border:1px solid var(--line);border-radius:4px;padding:0 4px;font-size:12px}
         </div>
         <label class="chk"><input type="checkbox" id="ramp"> 한 바퀴 돌 때마다 +5% (최대 1.0x)</label>
         <label class="chk"><input type="checkbox" id="gap" checked> 반복 전 1초 쉬기</label>
+      </div>
+      <div class="box met">
+        <h2>메트로놈</h2>
+        <div class="bpm"><span id="bpm">100</span> <small>BPM</small></div>
+        <input type="range" id="bpmR" min="30" max="250" step="1" value="100" aria-label="BPM">
+        <div class="row">
+          <button data-b="-5">−5</button><button data-b="-1">−1</button><button id="tap">탭</button><button data-b="1">+1</button><button data-b="5">+5</button>
+        </div>
+        <div class="row" style="margin-top:6px">
+          <label style="font-size:15px">박자 <select id="beats"><option value="1">강세 없음</option><option value="2">2/4</option><option value="3">3/4</option><option value="4" selected>4/4</option><option value="6">6/8</option></select></label>
+          <label style="font-size:15px;flex:1;display:flex;align-items:center;gap:6px">볼륨 <input type="range" id="vol" min="0" max="1" step="0.05" value="0.7"></label>
+        </div>
+        <label class="chk"><input type="checkbox" id="metSync"> 영상 배속에 맞춰 BPM 같이 바꾸기</label>
+        <div class="dots" id="dots"></div>
+        <button id="metGo">▶ 메트로놈 켜기</button>
       </div>
       <div class="box">
         <h2>파트 <span style="color:var(--dim);font-weight:400">(누르면 그 구간 반복)</span></h2>
@@ -151,6 +179,7 @@ function setRate(r){
   if(ready)player.setPlaybackRate(r);
   $("rate").textContent=r.toFixed(2)+"x";$("rs").value=r;store.set("gp:rate:"+vid,r);
   document.querySelectorAll("[data-s]").forEach(b=>b.classList.toggle("on",+b.dataset.s===r));
+  if(typeof met!=="undefined")met.refresh();
 }
 function playLoop(s,e,i){
   loop={s,e};active=i;$("loopinfo").textContent=`반복 ${fmt(s)} – ${fmt(e)}`;
@@ -174,7 +203,7 @@ function load(id){
   vid=id;store.set("gp:last",id);loadParts();editing=-1;clearLoop();A=B=null;$("abinfo").textContent="A: – / B: –";
   $("title").textContent=PRESETS[id]?.title||store.get("gp:title:"+id,"기타 파트 연습");
   if(ready){player.cueVideoById(id)}
-  setRate(rate);renderParts();renderSongs();
+  setRate(rate);renderParts();renderSongs();if(typeof met!=="undefined")met.forSong();
 }
 
 window.onYouTubeIframeAPIReady=()=>{
@@ -214,14 +243,15 @@ $("parts").onclick=e=>{
   renderParts();
 };
 
-const ACTIONS=[["restart","처음부터 다시"],["faster","배속 +0.05"],["slower","배속 −0.05"],["play","재생/정지"],["back","3초 뒤로"],["fwd","3초 앞으로"],["clear","반복 해제"]];
-const DEFKEYS={restart:{k:"r",c:"KeyR"},faster:{k:">",c:"Period"},slower:{k:"<",c:"Comma"},play:{k:" ",c:"Space"},back:{k:"arrowleft",c:"ArrowLeft"},fwd:{k:"arrowright",c:"ArrowRight"},clear:{k:"escape",c:"Escape"}};
+const ACTIONS=[["met","메트로놈 켜기/끄기"],["restart","처음부터 다시"],["faster","배속 +0.05"],["slower","배속 −0.05"],["play","재생/정지"],["back","3초 뒤로"],["fwd","3초 앞으로"],["clear","반복 해제"]];
+const DEFKEYS={met:{k:"m",c:"KeyM"},restart:{k:"r",c:"KeyR"},faster:{k:">",c:"Period"},slower:{k:"<",c:"Comma"},play:{k:" ",c:"Space"},back:{k:"arrowleft",c:"ArrowLeft"},fwd:{k:"arrowright",c:"ArrowRight"},clear:{k:"escape",c:"Escape"}};
 let keys=Object.assign({},DEFKEYS,store.get("gp:keys",{})),capturing=null;
 const keyName=b=>({" ":"Space","arrowleft":"←","arrowright":"→","arrowup":"↑","arrowdown":"↓","escape":"Esc"}[b.k]||b.k.toUpperCase());
 function renderKeys(){$("keys").innerHTML=ACTIONS.map(([a,l])=>`<div class="krow"><span>${l}</span><button data-key="${a}" class="${capturing===a?"on":""}">${capturing===a?"키를 누르세요…":esc(keyName(keys[a]))}</button></div>`).join("")}
 $("keys").onclick=e=>{const b=e.target.closest("[data-key]");if(b){capturing=capturing===b.dataset.key?null:b.dataset.key;renderKeys()}};
 $("resetKeys").onclick=()=>{keys=Object.assign({},DEFKEYS);store.set("gp:keys",{});capturing=null;renderKeys()};
 function doAction(a){
+  if(a==="met"){met.toggle();return}
   if(a==="restart"){const t=loop?loop.s:0;player.seekTo(t,true);player.playVideo()}
   else if(a==="faster")setRate(rate+0.05);else if(a==="slower")setRate(rate-0.05);
   else if(a==="play")player.getPlayerState()===1?player.pauseVideo():player.playVideo();
@@ -231,7 +261,8 @@ function doAction(a){
 }
 document.addEventListener("keydown",e=>{
   if(capturing){e.preventDefault();if(!["Shift","Control","Alt","Meta"].includes(e.key)){keys[capturing]={k:e.key.toLowerCase(),c:e.code};store.set("gp:keys",keys);capturing=null;renderKeys()}return}
-  if(e.target.tagName==="INPUT"||e.ctrlKey||e.metaKey||e.altKey||!ready)return;
+  if(e.target.tagName==="INPUT"||e.target.tagName==="SELECT"||e.ctrlKey||e.metaKey||e.altKey)return;
+  if(!ready&&!(keys.met.k===e.key.toLowerCase()||keys.met.c===e.code))return;
   const k=e.key.toLowerCase();
   const hit=ACTIONS.find(([a])=>keys[a].k===k)||ACTIONS.find(([a])=>keys[a].c===e.code);
   if(hit){e.preventDefault();doAction(hit[0]);return}
@@ -241,9 +272,34 @@ document.addEventListener("keydown",e=>{
 renderKeys();
 
 function songList(){const u=store.get("gp:songs",[]);return [...Object.keys(PRESETS).map(k=>({id:k,t:PRESETS[k].title,pre:1})),...u.filter(x=>!PRESETS[x.id])]}
-function renderSongs(){$("songs").innerHTML=songList().map(x=>`<button data-song="${x.id}" class="${x.id===vid?"on":""}">${esc(x.t)}</button>${x.pre?"":`<button data-rm="${x.id}" aria-label="곡 삭제" title="목록에서 삭제">✕</button>`}`).join("")}
+function renderSongs(){$("songs").innerHTML=songList().map((x,i)=>`<li><button data-song="${x.id}" class="sg${x.id===vid?" on":""}"><b>${i+1}</b><span>${esc(x.t)}</span></button>${x.pre?"":`<button class="rm" data-rm="${x.id}" aria-label="곡 삭제" title="목록에서 삭제">✕</button>`}</li>`).join("")}
+$("pick").onsubmit=e=>{e.preventDefault();const L=songList(),n=parseInt($("pickn").value,10);if(n>=1&&n<=L.length){load(L[n-1].id);$("pickn").value=""}else{$("pickn").setCustomValidity("1~"+L.length+" 사이 번호를 입력하세요");$("pickn").reportValidity();$("pickn").setCustomValidity("")}};
 function addSong(id,t){if(PRESETS[id])return;const u=store.get("gp:songs",[]);const f=u.find(x=>x.id===id);if(f){if(t)f.t=t}else u.push({id,t:t||"새 곡 ("+id+")"});store.set("gp:songs",u);renderSongs()}
 $("songs").onclick=e=>{const r=e.target.closest("[data-rm]");if(r){store.set("gp:songs",store.get("gp:songs",[]).filter(x=>x.id!==r.dataset.rm));if(r.dataset.rm===vid)load(Object.keys(PRESETS)[0]);else renderSongs();return}const b=e.target.closest("[data-song]");if(b)load(b.dataset.song)};
+var met=(()=>{
+  let ctx=null,on=false,bpm=100,next=0,beat=0,timer=null,taps=[];
+  const eff=()=>Math.round(bpm*($("metSync").checked?rate:1));
+  const show=()=>{$("bpm").textContent=$("metSync").checked&&rate!==1?`${bpm} → ${eff()}`:bpm;$("bpmR").value=bpm;
+    const n=+$("beats").value;$("dots").innerHTML=Array.from({length:n},(_,i)=>`<i data-i="${i}"${i===0&&n>1?' class="ac"':''}></i>`).join("");
+    $("metGo").textContent=on?"■ 메트로놈 끄기":"▶ 메트로놈 켜기";$("metGo").classList.toggle("on",on)};
+  const set=b=>{bpm=Math.min(250,Math.max(30,Math.round(b)));store.set("gp:bpm:"+vid,bpm);show()};
+  const click=(t,accent)=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=accent?1500:1000;const v=+$("vol").value;
+    g.gain.setValueAtTime(0.0001,t);g.gain.exponentialRampToValueAtTime(Math.max(0.0002,v),t+0.002);g.gain.exponentialRampToValueAtTime(0.0001,t+0.05);
+    o.connect(g).connect(ctx.destination);o.start(t);o.stop(t+0.06)};
+  const flash=(i,delay)=>setTimeout(()=>{document.querySelectorAll("#dots i").forEach(d=>d.classList.toggle("hit",+d.dataset.i===i))},Math.max(0,delay*1000));
+  const sched=()=>{const n=+$("beats").value;while(next<ctx.currentTime+0.12){const i=beat%n;click(next,i===0&&n>1);flash(i,next-ctx.currentTime);next+=60/eff();beat++}};
+  const start=()=>{try{ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();ctx.resume()}catch(e){return}on=true;beat=0;next=ctx.currentTime+0.06;timer=setInterval(sched,25);sched();show()};
+  const stop=()=>{on=false;clearInterval(timer);document.querySelectorAll("#dots i").forEach(d=>d.classList.remove("hit"));show()};
+  $("bpmR").oninput=e=>set(+e.target.value);
+  document.querySelectorAll("[data-b]").forEach(b=>b.onclick=()=>set(bpm+ +b.dataset.b));
+  $("tap").onclick=()=>{const t=performance.now();taps=taps.filter(x=>t-x<2500);taps.push(t);if(taps.length>1)set(60000/((taps[taps.length-1]-taps[0])/(taps.length-1)))};
+  $("beats").onchange=()=>{store.set("gp:beats",$("beats").value);beat=0;show()};
+  $("vol").oninput=()=>store.set("gp:vol",$("vol").value);
+  $("metSync").onchange=()=>{store.set("gp:metSync",$("metSync").checked);show()};
+  $("metGo").onclick=()=>on?stop():start();
+  $("beats").value=store.get("gp:beats","4");$("vol").value=store.get("gp:vol","0.7");$("metSync").checked=store.get("gp:metSync",false);
+  return {toggle:()=>on?stop():start(),forSong:()=>{bpm=store.get("gp:bpm:"+vid,100);show()},refresh:show};
+})();
 load(vid);
 const s=document.createElement("script");s.src="https://www.youtube.com/iframe_api";document.head.appendChild(s);
 }
